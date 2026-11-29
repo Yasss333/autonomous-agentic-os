@@ -75,3 +75,7 @@ Verified on 14 Nov 2026 against local Postgres 17 + pgvector (Docker, port 5433)
 Transfer the whole repo folder or clone the Git bundle. Start the new agent with: “Read AGENTS.md and README.md. Continue from the Phase 1 exit: point DATABASE_URL at Neon, then start Phase 2.” Keep private environment values outside the transfer.
 
 Next work: verify real OpenRouter generation with a sponsored key, add embedding-based semantic search (all-MiniLM-L6-v2 on the worker, `vector(384)` already in schema), the failure-matrix checks from P2.16, then Phase 3 hosting.
+
+## Public demo access
+
+Set `CLERK_OPEN_DEMO=1` on the hosted API to let every valid Clerk account automatically join the shared demo workspace. Clerk JWT verification remains required; disabled accounts remain blocked. New accounts use their Clerk subject as an internal identity placeholder, not an unverified email. All demo users can view and change the shared synthetic CRM records. Set the flag to `0` to require invitations for new accounts again.

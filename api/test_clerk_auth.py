@@ -81,3 +81,18 @@ class ClerkAuthTest(unittest.TestCase):
         now = int(time.time())
         self.assertEqual(self.me(self.token(iat=now + 7, nbf=now + 7)).status_code, 200)
         self.assertEqual(self.me(self.token(iat=now + 60)).status_code, 401)
+
+    def test_open_demo_only_provisions_verified_subject(self):
+        with patch.object(config, 'CLERK_OPEN_DEMO', True):
+            self.assertEqual(self.me('invalid').status_code, 401)
+            self.cur.execute.assert_not_called()
+            self.assertEqual(self.me(self.token()).status_code, 200)
+            insert = self.cur.execute.call_args_list[0]
+            self.assertEqual(insert.args[1], ('user_reviewer@clerk.invalid', 'user_reviewer', config.SEED_WORKSPACE_SLUG))
+            self.assertIn('ON CONFLICT DO NOTHING', insert.args[0])
+
+    def test_open_demo_does_not_reactivate_disabled_accounts(self):
+        self.cur.fetchone.return_value = None
+        with patch.object(config, 'CLERK_OPEN_DEMO', True):
+            self.assertEqual(self.me(self.token()).status_code, 403)
+            self.assertFalse(any('UPDATE' in c.args[0] for c in self.cur.execute.call_args_list))

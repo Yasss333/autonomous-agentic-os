@@ -90,6 +90,21 @@ def current_user(
 ) -> CurrentUser:
     if subject:
         with conn.cursor(row_factory=dict_row) as cur:
+            if config.CLERK_OPEN_DEMO:
+                # Identity comes only from the verified Clerk JWT, never a submitted email.
+                # A non-login placeholder satisfies the legacy email column without
+                # claiming that an email address has been verified by this application.
+                cur.execute("""
+                    INSERT INTO users (workspace_id, email, password_hash, clerk_user_id, must_change_password)
+                    SELECT id, %s, 'clerk-only', %s, false FROM workspaces
+                    WHERE slug = %s
+                    ON CONFLICT DO NOTHING
+                    """, (subject + '@clerk.invalid', subject, config.SEED_WORKSPACE_SLUG))
+                cur.execute("""
+                    INSERT INTO demo_allowances (user_id)
+                    SELECT id FROM users WHERE clerk_user_id = %s AND status = 'active'
+                    ON CONFLICT DO NOTHING
+                    """, (subject,))
             cur.execute(
                 """
                 SELECT u.id, u.email, u.workspace_id, false AS must_change_password,
