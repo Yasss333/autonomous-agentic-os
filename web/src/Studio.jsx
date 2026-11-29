@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
-import { apiFetch } from './api.js'
+import { createPortal } from 'react-dom'
+import dashboardStyles from './studio.css?inline'
+import { apiFetch, notifyRateLimit } from './api.js'
+import { VoiceAssistant } from './VoiceAssistant.jsx'
 import samples from './studio-samples.json'
 import { AddressBookIcon, ArrowUpIcon, ArrowUpRightIcon, PackageIcon, ReceiptIcon, SparkleIcon } from '@phosphor-icons/react'
 import './studio.css'
 
-const sampleIcons = { crm: AddressBookIcon, expenses: ReceiptIcon, inventory: PackageIcon }
+export const sampleIcons = { crm: AddressBookIcon, expenses: ReceiptIcon, inventory: PackageIcon }
 
 const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 })
 const number = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 })
@@ -99,6 +102,14 @@ function Dashboard({ sample, view, version, preview }) {
   )
 }
 
+function parseBuildEvent(line) {
+  const event = JSON.parse(line)
+  if (event.kind === 'error' && /rate.?limit|too many requests|429/i.test(event.message || '')) {
+    notifyRateLimit(event.message)
+  }
+  return event
+}
+
 export async function* buildEvents(payload, signal, endpoint = '/studio/build') {
   const response = await apiFetch(endpoint, {
     method: 'POST',
@@ -118,16 +129,16 @@ export async function* buildEvents(payload, signal, endpoint = '/studio/build') 
       if (done) break
       const lines = (pending + value).split('\n')
       pending = lines.pop()
-      for (const line of lines) if (line.trim()) yield JSON.parse(line)
+      for (const line of lines) if (line.trim()) yield parseBuildEvent(line)
     }
-    if (pending.trim()) yield JSON.parse(pending)
+    if (pending.trim()) yield parseBuildEvent(pending)
   } finally {
     await reader.cancel().catch(() => {})
     reader.releaseLock()
   }
 }
 
-function SampleChat({ id, sample, userId }) {
+export function SampleChat({ id, sample, userId, active: isActive = true, theme = 'light', onToggleTheme }) {
   const Icon = sampleIcons[id]
   const storageKey = `agentic-os:studio:${userId}:${id}`
   const [versions, setVersions] = useState(() => {
@@ -141,17 +152,53 @@ function SampleChat({ id, sample, userId }) {
   const [draft, setDraft] = useState(null)
   const [prompt, setPrompt] = useState('')
   const [ask, setAsk] = useState(true)
-  const [showOriginal, setShowOriginal] = useState(false)
+  const [assistantOpen, setAssistantOpen] = useState(false)
+  const [expanded, setExpanded] = useState(false)
+  const workspace = useRef(null)
+  const [surface, setSurface] = useState(null)
+  const dashboardFrame = useRef(null)
+  const frameObserver = useRef(null)
+  const [frameError, setFrameError] = useState('')
   const [runs, setRuns] = useState([])
   const [busy, setBusy] = useState(false)
   const activeFetch = useRef(null)
   const transcriptEnd = useRef(null)
 
-  useEffect(() => () => activeFetch.current?.abort(), [])
+  useEffect(() => () => { activeFetch.current?.abort(); frameObserver.current?.disconnect() }, [])
   useEffect(() => {
     try { localStorage.setItem(storageKey, JSON.stringify(versions)) } catch { /* Browser storage may be disabled. */ }
   }, [storageKey, versions])
   useEffect(() => { transcriptEnd.current?.scrollIntoView({ block: 'nearest' }) }, [runs])
+
+  useEffect(() => {
+    if (!expanded) return
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    const siblings = []
+    let element = workspace.current
+    while (element?.parentElement && element.parentElement !== document.body) {
+      for (const sibling of element.parentElement.children) {
+        if (sibling !== element) {
+          siblings.push([sibling, sibling.inert])
+          sibling.inert = true
+        }
+      }
+      element = element.parentElement
+    }
+    function escape(event) {
+      if (event.key === 'Escape') setExpanded(false)
+    }
+    const frameDocument = surface?.ownerDocument
+    document.addEventListener('keydown', escape)
+    frameDocument?.addEventListener('keydown', escape)
+    return () => {
+      document.body.style.overflow = previousOverflow
+      for (const [sibling, inert] of siblings) sibling.inert = inert
+      document.removeEventListener('keydown', escape)
+      frameDocument?.removeEventListener('keydown', escape)
+      workspace.current?.querySelector('[data-fullscreen-toggle]')?.focus()
+    }
+  }, [expanded, surface])
 
   function append(runId, step) {
     setRuns((current) => current.map((run) => run.id === runId
@@ -159,7 +206,6 @@ function SampleChat({ id, sample, userId }) {
   }
 
   function apply(runId, dashboard) {
-    setShowOriginal(false)
     setVersions((current) => [...current, dashboard])
     setDraft(null)
     append(runId, { kind: 'applied', message: 'The new dashboard is active in this workspace.' })
@@ -181,7 +227,6 @@ function SampleChat({ id, sample, userId }) {
         append(runId, { kind: step.kind, message: step.message })
         if (step.kind === 'ready') {
           terminal = true
-          setShowOriginal(false)
           if (ask) setDraft({ runId, dashboard: step.dashboard })
           else apply(runId, step.dashboard)
         }
@@ -197,10 +242,96 @@ function SampleChat({ id, sample, userId }) {
     }
   }
 
+  const showView = !!draft || versions.length > 1
+
+  function attachDashboard() {
+    try {
+      const doc = dashboardFrame.current.contentDocument
+      if (!doc?.body) return
+      if (doc.querySelector('script[src^="/src/main."]')) {
+        setFrameError('Original dashboard unavailable. Showing the editable sample.')
+        return
+      }
+      const main = doc.querySelector('main')
+      if (!frameObserver.current) {
+        frameObserver.current = new MutationObserver(() => attachDashboard())
+        frameObserver.current.observe(doc.body, { childList: true, subtree: true })
+      }
+      if (!main) return
+      let target = doc.getElementById('zeta-dashboard-view')
+      if (!target) {
+        target = doc.createElement('div')
+        target.id = 'zeta-dashboard-view'
+        main.prepend(target)
+      }
+      if (!doc.getElementById('zeta-dashboard-styles')) {
+        const style = doc.createElement('style')
+        style.id = 'zeta-dashboard-styles'
+        style.textContent = dashboardStyles + '\n[hidden] { display: none !important; } #zeta-dashboard-view .studio-dashboard { border: 0; border-radius: 0; } body.zeta-has-view main > :not(#zeta-dashboard-view) { display: none !important; }'
+        doc.head.append(style)
+      }
+      const samplePath = '/samples/' + id + '/'
+      for (const link of doc.querySelectorAll('a[href]')) {
+        const url = new URL(link.href)
+        if (/shadcnstore|satnaing/.test(url.hostname) || (
+          url.origin === window.location.origin && url.pathname.startsWith(samplePath) && url.pathname !== samplePath
+        )) link.hidden = true
+      }
+      const sidebar = doc.querySelector('[data-sidebar="content"]')
+      if (sidebar) {
+        for (const group of sidebar.querySelectorAll('[data-sidebar="group"]')) {
+          if (![...group.querySelectorAll('a[href]')].some((link) => !link.hidden && [samplePath, samplePath.slice(0, -1)].includes(new URL(link.href).pathname))) group.hidden = true
+        }
+      }
+      setSurface(target)
+      doc.documentElement.classList.toggle('dark', theme === 'dark')
+      doc.documentElement.style.colorScheme = theme
+      setFrameError('')
+    } catch {
+      setFrameError('The local dashboard is unavailable. Reload the sample to try again.')
+    }
+  }
+
+  useEffect(() => {
+    if (!surface) return
+    const doc = surface.ownerDocument
+    doc.body.classList.toggle('zeta-has-view', showView)
+    surface.hidden = !showView
+    doc.documentElement.classList.toggle('dark', theme === 'dark')
+    doc.documentElement.style.colorScheme = theme
+    if (id === 'crm') doc.body.dataset.theme = theme
+  }, [surface, showView, theme, id])
+
   return (
-    <div className={`studio-split studio-${sample.palette}`}>
-      <section className="studio-chat" aria-label={`${sample.name} assistant`}>
-        <header className="studio-chat-header"><span className="studio-appicon" aria-hidden="true"><Icon size="1.35rem" /></span><div><h2>{sample.name}</h2><p>Build with the assistant</p></div></header>
+    <div ref={workspace} data-theme={theme} className={'studio-sample-workspace studio-' + sample.palette + (expanded ? ' studio-expanded' : '')}>
+      <header className="studio-app-toolbar">
+        <div><h2>{sample.name}</h2><span>{draft ? 'Review your proposed changes' : 'Your dashboard'}</span></div>
+        <div className="studio-dashboard-actions">
+          {onToggleTheme && <button type="button" className="studio-secondary" onClick={onToggleTheme}>{theme === 'dark' ? 'Light mode' : 'Dark mode'}</button>}
+          <button type="button" className="studio-secondary" data-fullscreen-toggle aria-pressed={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? 'Exit fullscreen' : 'Fullscreen'}</button>
+        <button type="button" className="studio-zeta-toggle" aria-expanded={assistantOpen} aria-controls={'sample-zeta-' + id} onClick={() => setAssistantOpen(!assistantOpen)}>
+          <SparkleIcon aria-hidden="true" /> {assistantOpen ? 'Close Zeta' : 'Ask Zeta'}
+        </button>
+        </div>
+      </header>
+      <div className={'studio-split studio-dashboard-first ' + (assistantOpen ? 'with-assistant' : '')}>
+      <div className="studio-original-canvas">
+        {frameError && <><p role="status">{frameError}</p>
+          <Dashboard sample={sample} view={draft?.dashboard ?? active} version={versions.length + Number(!!draft)} preview={!!draft} /></>}
+        <iframe ref={dashboardFrame} hidden={!!frameError} title={sample.name + ' dashboard'} src={'/samples/' + id + '/'} onLoad={() => { frameObserver.current?.disconnect(); frameObserver.current = null; attachDashboard() }} />
+        {surface && showView && createPortal(
+          <div className={'studio studio-' + sample.palette} data-theme={theme}>
+            <Dashboard sample={sample} view={draft?.dashboard ?? active} version={versions.length + Number(!!draft)} preview={!!draft} />
+          </div>, surface
+        )}
+        {versions.length > 1 && !draft && !busy && (
+          <button type="button" className="studio-secondary studio-rollback" onClick={() => setVersions((current) => current.slice(0, -1))}>Roll back to v{versions.length - 1}</button>
+        )}
+      </div>
+      <section id={"sample-zeta-" + id} className="studio-chat" hidden={!assistantOpen} aria-label={`${sample.name} assistant`}>
+        <header className="studio-chat-header"><span className="studio-appicon" aria-hidden="true"><Icon size="1.35rem" /></span><div><h2>Zeta · {sample.name}</h2><p>Type or talk, then review your changes</p></div></header>
+        <VoiceAssistant appName={sample.name} active={isActive && assistantOpen && !busy && !draft}
+          onTranscript={(text) => setPrompt((current) => [current, text].filter(Boolean).join(' ').slice(0, 1600))} />
         <div className="studio-transcript" role="log" aria-label="Conversation and agent trace">
           {runs.length === 0 && (
             <div className="studio-chat-empty">
@@ -234,7 +365,7 @@ function SampleChat({ id, sample, userId }) {
           </div>
         )}
         <form className="studio-compose" onSubmit={submit}>
-          <textarea aria-label="Dashboard change request" placeholder="Ask for a change…" required maxLength={1600}
+          <textarea aria-label="Dashboard change request" placeholder="Ask Zeta to change this dashboard…" required maxLength={1600}
             rows={3} value={prompt} onChange={(event) => setPrompt(event.target.value)} />
           <div className="studio-compose-actions">
             <label className="studio-approval"><input type="checkbox" checked={ask} disabled={busy || !!draft} onChange={(event) => setAsk(event.target.checked)} /> Ask before applying</label>
@@ -242,30 +373,12 @@ function SampleChat({ id, sample, userId }) {
           </div>
         </form>
       </section>
-      <div className="studio-preview">
-        <div className="studio-preview-controls" role="group" aria-label="Dashboard view">
-          <button type="button" className="studio-secondary" aria-pressed={!showOriginal} onClick={() => setShowOriginal(false)}>Editable preview</button>
-          <button type="button" className="studio-secondary" aria-pressed={showOriginal} onClick={() => setShowOriginal(true)}>Original dashboard</button>
-        </div>
-        {showOriginal ? (
-          <div className="studio-dashboard studio-original">
-            {id === 'expenses' ? <p>Chronicle opens on its original site.</p> : (
-              <iframe title={sample.referenceLabel} src={sample.reference} sandbox="allow-scripts allow-same-origin" referrerPolicy="no-referrer" />
-            )}
-            <a className="studio-reference" href={sample.reference} target="_blank" rel="noreferrer">Open {sample.referenceLabel} in a new tab <ArrowUpRightIcon aria-hidden="true" /></a>
-          </div>
-        ) : <Dashboard sample={sample} view={draft?.dashboard ?? active} version={versions.length + Number(!!draft)} preview={!!draft} />}
-        {versions.length > 1 && !showOriginal && !draft && !busy && (
-          <button type="button" className="studio-secondary studio-rollback" onClick={() => setVersions((current) => current.slice(0, -1))}>
-            Roll back to v{versions.length - 1}
-          </button>
-        )}
       </div>
     </div>
   )
 }
 
-export function Studio({ userId }) {
+export function Studio({ userId, theme, onToggleTheme }) {
   const [selected, setSelected] = useState(null)
   const [opened, setOpened] = useState([])
   function open(id) {
@@ -287,7 +400,7 @@ export function Studio({ userId }) {
         })}
       </nav>
       {opened.map((id) => (
-        <div key={id} hidden={selected !== id}><SampleChat id={id} sample={samples[id]} userId={userId} /></div>
+        <div key={id} hidden={selected !== id}><SampleChat id={id} sample={samples[id]} userId={userId} theme={theme} onToggleTheme={onToggleTheme} /></div>
       ))}
       {!selected && <p className="studio-start">Open a sample to see its dashboard and ask the assistant to change it.</p>}
     </div>

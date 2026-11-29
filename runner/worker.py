@@ -87,6 +87,8 @@ def execute_generate(job: dict, lease_token: str) -> dict:
         "provider_requests": 0,
         "tokens_used": 0,
         "usage": [],
+        "base_bundle": (job.get('input') or {}).get('base_bundle'),
+        "acceptance": (job.get('input') or {}).get('acceptance'),
     }
     try:
         state = graph.run_workflow(initial, lambda kind, payload: _progress(lease_token, kind, payload))

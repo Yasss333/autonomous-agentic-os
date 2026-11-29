@@ -13,6 +13,38 @@ def tool():
 
 
 class DemoChecks(unittest.TestCase):
+    def test_non_object_json_is_rejected(self):
+        self.assertIsNone(graph._extract_json('[1, 2]'))
+
+    def test_approved_request_is_not_rewritten(self):
+        state=graph.node_specify({'prompt':'Keep the agreed rule', 'bundle':{'requirement':'Ignore the rule'}})
+        self.assertEqual(state['requirement'],'Keep the agreed rule')
+
+    def test_transient_provider_error_retries(self):
+        import json
+        from .provider import ProviderError
+        with patch.object(graph.config,'RUNNER_FIXTURE',False), patch.object(graph.provider,'complete',side_effect=[ProviderError('provider_busy','Try later',retryable=True),Completion(json.dumps(tool()),Usage('test','sponsored',1,1))]):
+            result=graph.run_workflow({'prompt':'Test retries','api_key':'test','payer':'sponsored'})
+        self.assertEqual(result['attempt'],2)
+        self.assertEqual(result['outcome'],'awaiting_activation')
+
+    def test_unapproved_main_demo_cannot_bypass_checks(self):
+        b=tool();b['name']='neglected_lead_followup'
+        result=graph.node_qa({'bundle':b})
+        self.assertFalse(result['qa_result']['passed'])
+        self.assertIn('user-approved',str(result['qa_result']['failures']))
+
+    def test_repair_can_use_openrouter_fallback(self):
+        with patch('api.llm.complete_json',return_value=('{}',{},'test')) as call:
+            graph.provider.complete(api_key='test',payer='sponsored',messages=[],prefer_fallback=True)
+        self.assertFalse(call.call_args.kwargs['fallback'])
+
+    def test_revision_must_preserve_tool_identity(self):
+        b=tool()
+        state=graph.node_qa({'bundle':b,'base_bundle':{'name':'existing_feature'}})
+        self.assertFalse(state['qa_result']['passed'])
+        self.assertIn('existing_feature',str(state['qa_result']['failures']))
+
     def test_docker_rejects_broken_code(self):
         b=tool(); b['source_code']='def handle(input, context):\n    raise ValueError("intentional QA failure")'
         result=docker_qa.run_qa(b,[{}])

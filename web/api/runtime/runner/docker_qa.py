@@ -1,0 +1,1 @@
+class QAError(Exception): pass

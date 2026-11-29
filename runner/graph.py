@@ -12,6 +12,7 @@ from langgraph.graph import END, StateGraph
 
 from . import bundle as bundle_check
 from . import config, docker_qa, provider
+from api.followup_contract import FollowupContract, FOLLOWUP_NAME
 
 
 class RunState(TypedDict, total=False):
@@ -32,6 +33,9 @@ class RunState(TypedDict, total=False):
     outcome: str
     error_code: str | None
     retry: bool
+    base_bundle: dict | None
+    acceptance: dict | None
+    last_candidate: dict | None
 
 
 SYSTEM_PROMPT = """You build small Python tools for a CRM demo.
@@ -62,15 +66,17 @@ Rules for source_code:
 - Only stdlib imports. No network, files, or environment access.
 - Dates are ISO strings. Do not crash on missing fields.
 - Snapshot lead fields: id, name, stage, last_contact_date, value, currency; tasks have id,title,lead_id,status,due_date.
-- Use context.snapshot, never context directly for records. Exclude customer/lost leads from follow-up actions.
+- context is a DICTIONARY. Read context.get('snapshot', {}).get('leads', []) and context.get('snapshot', {}).get('tasks', []). Never use context.snapshot. Exclude customer/lost leads from follow-up actions.
 - Before creating tasks, check existing open tasks for that lead to prevent duplicates.
 - input_schema must be JSON Schema with properties using string/number/integer/boolean and defaults. Use enum for choices.
 - Use an optional lead_id STRING for targeting one lead, not an array input. Empty means all eligible leads.
 - Output display must contain a summary string and optionally rows (list of objects). Pure read-only views may return no operations.
 - Include at least two meaningful tests defining run(result, tool). Tests must call tool.handle with populated synthetic snapshots and assert requested business behavior, boundaries and duplicates.
+- The harness supplies the tool parameter. NEVER import tools, tool, generated_tool, or any application module. Only import stdlib (e.g. from datetime import date, timedelta). Test example: def run(result, tool): followed by result = tool.handle({}, {'snapshot': {'leads': [], 'tasks': []}}) and assertions inside the function.
 - Tests must compute relative dates from datetime.date.today(), never hard-code today's date. Pass records inside {'snapshot': {'leads': [...], 'tasks': [...]}}. Every assert must explain the expected and actual value in its message.
 - ui_spec.components are heading/text/number/date/select/table/badge; form field keys must match input_schema properties.
 - On revisions retain the exact tool name requested so a new version is created.
+- Keep source and tests concise. Encode real newlines in JSON strings, not literal backslash-n Python text. Each test calls the real tool.handle; never replace or monkeypatch tool.handle.
 """
 
 
@@ -79,13 +85,15 @@ def _extract_json(text: str) -> dict | None:
     # Strip markdown fences if the model adds them.
     text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.MULTILINE).strip()
     try:
-        return json.loads(text)
+        value = json.loads(text)
+        return value if isinstance(value, dict) else None
     except json.JSONDecodeError:
         pass
     start, end = text.find("{"), text.rfind("}")
     if start != -1 and end > start:
         try:
-            return json.loads(text[start : end + 1])
+            value = json.loads(text[start : end + 1])
+            return value if isinstance(value, dict) else None
         except json.JSONDecodeError:
             return None
     return None
@@ -116,36 +124,11 @@ def _budget_left(state: RunState) -> bool:
 
 
 def node_specify(state: RunState) -> RunState:
-    if config.RUNNER_FIXTURE:
-        state["requirement"] = "fixture: seven-day no-activity follow-up tool"
-        state["domain"] = "crm"
-        return state
-    if not _budget_left(state):
-        state["outcome"] = "failed"
-        state["error_code"] = "budget_exhausted"
-        return state
-    try:
-        completion = provider.complete(
-            api_key=state["api_key"],
-            payer=state["payer"],
-            model_id=state.get("model_id"),
-            messages=[
-                {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user", "content": f"Requirement: {state['prompt']}\nRespond with the tool JSON only."},
-            ],
-            max_tokens=config.MAX_OUTPUT_TOKENS,
-        )
-    except provider.ProviderError as exc:
-        state["outcome"] = "failed" if exc.code == "invalid_key" else "needs_key" if exc.code == "needs_key" else "failed"
-        state["error_code"] = exc.code
-        return state
-    _record_usage(state, completion)
-    parsed = _extract_json(completion.text) or {}
-    state["requirement"] = str(parsed.get("requirement") or state["prompt"])[:4000]
-    state["domain"] = str(parsed.get("domain") or "crm")[:60]
-    # The same response may already contain a bundle; stash it for generate.
-    if "source_code" in parsed:
-        state["bundle"] = parsed
+    # The approved request is authoritative; model output must never rewrite it.
+    state['requirement'] = state['prompt']
+    state['domain'] = 'crm'
+    if state.get('acceptance'):
+        state['acceptance'] = FollowupContract.model_validate(state['acceptance']).model_dump()
     return state
 
 
@@ -201,14 +184,15 @@ def handle(tool_input, context):
         "tests": [{
             "name": "returns_display_and_operations",
             "code": "def run(result, tool):\n    assert isinstance(result, dict)\n    assert 'display' in result\n",
+        }, {
+            "name": "empty_snapshot_has_no_changes",
+            "code": "def run(result, tool):\n    actual = tool.handle({}, {'snapshot': {'leads': [], 'tasks': []}})\n    assert actual['operations'] == [], 'Empty CRM must not create tasks'\n",
         }],
     }
 
 
 def node_generate(state: RunState) -> RunState:
     state["attempt"] = state.get("attempt", 0) + 1
-    if state['attempt'] == 1 and state.get('bundle'):
-        return state
     if state["attempt"] > config.MAX_GENERATION_ATTEMPTS:
         state["outcome"] = "failed"
         state["error_code"] = "attempts_exhausted"
@@ -222,16 +206,19 @@ def node_generate(state: RunState) -> RunState:
         state["bundle"] = _fixture_bundle()
         return state
 
-    messages = [
-        {"role": "system", "content": SYSTEM_PROMPT},
-        {"role": "user", "content": (
-            f"Requirement: {state.get('requirement') or state['prompt']}\n"
-            f"Tool name hint: snake_case.\n"
-            + (f"Previous source:\n{json.dumps(state.get('bundle') or {})[:14000]}\nPrevious attempt failed QA. Diagnostics:\n{state.get('diagnostics','')[:3000]}\nFix the tool.\n"
-               if state.get("diagnostics") else "")
-            + "Respond with the tool JSON only."
-        )},
-    ]
+    contract = FollowupContract.model_validate(state['acceptance']) if state.get('acceptance') else None
+    system = ("You implement Python CRM tools. Only stdlib; no files, network, environment, dynamic imports or eval. "
+              + contract.instructions()) if contract else SYSTEM_PROMPT
+    context = {
+        'approved_request': state['requirement'],
+        'approved_acceptance': state.get('acceptance'),
+        'existing_feature': state.get('base_bundle'),
+        'previous_candidate': state.get('last_candidate'),
+        'failures_to_fix': state.get('diagnostics', ''),
+        'repair_instruction': 'Fix only failing behavior in previous_candidate.source_code. Preserve all other working behavior and approved settings.',
+    }
+    messages = [{'role': 'system', 'content': system}, {'role': 'user', 'content': json.dumps(context)}]
+    state['bundle'] = None
     try:
         completion = provider.complete(
             api_key=state["api_key"],
@@ -239,13 +226,13 @@ def node_generate(state: RunState) -> RunState:
             model_id=state.get("model_id"),
             messages=messages,
             max_tokens=config.MAX_OUTPUT_TOKENS,
+            prefer_fallback=state['attempt'] > 1 and bool(config.OPENROUTER_API_KEY),
         )
     except provider.ProviderError as exc:
-        state["outcome"] = "failed"
-        state["error_code"] = exc.code
-        if exc.retryable and state["attempt"] < config.MAX_GENERATION_ATTEMPTS and _budget_left(state):
-            state["diagnostics"] = f"provider error: {exc}"
-            return state  # decide will route back? No — generate consumed attempt; loop via decide.
+        state['diagnostics'] = f'Provider error: {exc.code}'
+        if not exc.retryable:
+            state['outcome'] = 'failed'
+            state['error_code'] = exc.code
         return state
     _record_usage(state, completion)
     parsed = _extract_json(completion.text)
@@ -253,16 +240,30 @@ def node_generate(state: RunState) -> RunState:
         state["bundle"] = None
         state["diagnostics"] = "model did not return valid JSON"
         return state
-    state["bundle"] = parsed
+    if contract:
+        parsed = {
+            'schema_version': 1, 'name': FOLLOWUP_NAME,
+            'description': 'Follow up with inactive leads', 'entry_point': 'handle',
+            'source_code': parsed.get('source_code'), 'input_schema': contract.input_schema(),
+            'output_schema': {'type': 'object'},
+            'ui_spec': {'components': [{'type': 'heading', 'text': 'Lead follow-up'}]},
+            'allowed_operations': ['create_followup_task'], 'tests': [],
+        }
+    state['bundle'] = parsed
+    state['last_candidate'] = parsed
     return state
 
 
 def node_qa(state: RunState) -> RunState:
     bundle = state.get("bundle")
     if not bundle:
-        state["qa_result"] = {"passed": False, "failures": ["no bundle to test"]}
+        state["qa_result"] = {"passed": False, "failures": [state.get("diagnostics") or "no bundle to test"]}
         return state
-    problems = bundle_check.validate_bundle(bundle)
+    problems = bundle_check.validate_bundle(bundle, independent_checks=bool(state.get('acceptance')))
+    if bundle.get('name') == FOLLOWUP_NAME and not state.get('acceptance'):
+        problems.append('The main follow-up demo requires a user-approved acceptance profile')
+    if state.get('base_bundle') and bundle.get('name') != state['base_bundle']['name']:
+        problems.append('A revision must retain the existing tool name: ' + state['base_bundle']['name'])
     if problems:
         state["qa_result"] = {"passed": False, "failures": problems}
         return state
@@ -271,7 +272,7 @@ def node_qa(state: RunState) -> RunState:
         {"days": 7},
     ]
     try:
-        result = docker_qa.run_qa(bundle, probes, run_id=state.get("run_id"))
+        result = docker_qa.run_qa(bundle, probes, run_id=state.get("run_id"), acceptance=state.get("acceptance"))
     except docker_qa.QAError as exc:
         state["qa_result"] = {"passed": False, "failures": [str(exc)]}
         return state
@@ -329,7 +330,7 @@ def run_workflow(initial: RunState, on_progress=None) -> RunState:
                     on_progress("testing" if node == "generate" else "generating", {"attempt": state.get("attempt", 0), "message": "Code generated; checking contract and Docker tests." if node == "generate" else "Request prepared; generating Python."})
                 elif node == "qa":
                     qa = state.get("qa_result") or {}
-                    on_progress("qa_passed" if qa.get("passed") else "qa_failed", {"attempt": state.get("attempt", 0), "message": "Docker checks passed." if qa.get("passed") else "QA found an issue.", "failures": qa.get("failures", [])[:6]})
+                    on_progress("qa_passed" if qa.get("passed") else "qa_failed", {"attempt": state.get("attempt", 0), "message": "Docker checks passed." if qa.get("passed") else "QA found an issue.", "failures": qa.get("failures", [])[:9], "independent_checks": qa.get("independent_checks", []), "acceptance": qa.get("acceptance")})
                 elif node == "decide" and state.get("retry"):
                     on_progress("repairing", {"attempt": state.get("attempt", 0), "message": "Returning QA diagnostics to the generator for repair."})
     return state

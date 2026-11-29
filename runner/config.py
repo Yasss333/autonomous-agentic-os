@@ -35,3 +35,7 @@ FREE_MODEL_ALLOWLIST = {
     ).split(",")
     if m.strip()
 }
+
+SANDBOX_BACKEND = os.environ.get("SANDBOX_BACKEND", "docker")
+
+SANDBOX_URL = os.environ.get("SANDBOX_URL", "")

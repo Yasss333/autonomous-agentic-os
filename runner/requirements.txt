@@ -3,3 +3,5 @@
 # Install into the project venv: .venv/Scripts/pip.exe install -r runner/requirements.txt
 litellm
 langgraph
+
+vercel-sandbox==1.1.0

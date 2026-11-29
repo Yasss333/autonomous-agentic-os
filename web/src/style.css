@@ -190,3 +190,30 @@ main.auth p { color: var(--muted); }
   .sidenav { position: static; height: auto; flex-direction: row; flex-wrap: wrap; }
   .sidenav .who { display: none; }
 }
+
+.workspace-header-actions { display:flex; align-items:center; gap:15px; }
+.workspace-theme-toggle { border:1px solid var(--line); border-radius:20px; padding:6px 11px; background:var(--surface); color:var(--ink); font:inherit; font-size:.8rem; cursor:pointer; }
+.app[data-theme="dark"] {
+ color-scheme:dark; --ink:#f0f0f5; --muted:#b3b7c4; --line:#373b47; --surface:#21242c; --page:#17191f; --navy:#f4f4fa; --brand-soft:#402d20; --brand-ink:#ffb987; background:var(--page); color:var(--ink);
+}
+.app[data-theme="dark"] .sidenav, .app[data-theme="dark"] .topbar { background:#1e2028; border-color:var(--line); }
+.app[data-theme="dark"] .sidenav button:hover { background:#303440; color:var(--ink); }
+.app[data-theme="dark"] .zeta { --z-ink:#f0eef7; --z-muted:#bdb7cf; --z-line:#3b3749; --z-violet:#ac8ee6; --z-soft:#32293f; background:radial-gradient(ellipse at 95% 0%,#302640,transparent 48%),#19181e; }
+.app[data-theme="dark"] .zeta-chat, .app[data-theme="dark"] .zeta-preview { background:#222029; }
+.app[data-theme="dark"] .zeta-starters button, .app[data-theme="dark"] .zeta-compose textarea,
+.app[data-theme="dark"] .zeta .zeta-secondary, .app[data-theme="dark"] .zeta-record-form input,
+.app[data-theme="dark"] .zeta-record-form select, .app[data-theme="dark"] .zeta-code,
+.app[data-theme="dark"] .zeta-records th, .app[data-theme="dark"] .zeta-project { background:#2a2732; color:var(--z-ink); }
+.app[data-theme="dark"] .zeta-view-toggle { background:#2d2938; }
+.app[data-theme="dark"] .zeta-view-toggle button[aria-pressed="true"] { background:#3d354e; }
+.app[data-theme="dark"] .card, .app[data-theme="dark"] input, .app[data-theme="dark"] select, .app[data-theme="dark"] textarea { background:var(--surface); color:var(--ink); }
+
+.crm-app-group { margin: 4px 0 10px 12px; padding-left: 8px; border-left: 1px solid var(--line); }
+.crm-app-group summary { cursor: pointer; font-size: .8rem; font-weight: 650; padding: 6px 0; color: var(--ink); }
+.crm-app-group p { font-size: .73rem; color: var(--muted); margin: 3px 0 7px; }
+.crm-app-group button { font-size: .8rem; padding: .4rem .45rem; }
+.crm-app-links { display: flex; flex-wrap: wrap; gap: 7px; margin: 12px 0; }
+.platform-toast { position:fixed; z-index:20000; bottom:20px; right:20px; width:min(420px,calc(100vw - 40px)); display:flex; gap:12px; align-items:center; padding:15px; background:#fff; color:#27212e; border:1px solid #bfb1d5; border-radius:12px; box-shadow:0 8px 35px #0003; font:14px/1.5 Inter, system-ui, sans-serif; }
+.platform-toast p { margin:0; flex:1; }
+.platform-toast button { cursor:pointer; border:0; background:transparent; color:inherit; padding:6px; text-decoration:underline; font:inherit; }
+body:has(.app[data-theme="dark"]) .platform-toast { background:#2a2732; color:#f4eefc; border-color:#76628f; }

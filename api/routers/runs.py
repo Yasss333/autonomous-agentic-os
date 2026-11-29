@@ -3,8 +3,10 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
+from psycopg.rows import dict_row
 
 from .. import deps, run_store
+from ..followup_contract import FollowupContract, FOLLOWUP_NAME
 from ..deps import CurrentUser, get_conn, require_password_changed
 
 router = APIRouter(prefix="/runs", tags=["runs"], dependencies=[Depends(deps.check_origin)])
@@ -14,9 +16,11 @@ CredentialMode = Literal["sponsored", "byok"]
 
 class CreateRunRequest(BaseModel):
     prompt: str = Field(min_length=3, max_length=4000)
+    acceptance: FollowupContract | None = None
     credential_mode: CredentialMode = "sponsored"
     model_id: str | None = Field(default=None, max_length=120)
     idempotency_key: str = Field(min_length=8, max_length=128)
+    base_tool: str | None = Field(default=None, pattern=r'^[a-z][a-z0-9_]{1,60}$')
 
 
 class CreateRunResponse(BaseModel):
@@ -32,6 +36,20 @@ def create_run(
     conn=Depends(get_conn),
 ):
     require_password_changed(user)
+    if payload.base_tool == FOLLOWUP_NAME and payload.acceptance is None:
+        raise HTTPException(422, 'Review the follow-up acceptance settings before revising this feature')
+    if payload.acceptance and payload.base_tool not in (None, FOLLOWUP_NAME):
+        raise HTTPException(422, 'Follow-up acceptance settings cannot rename a different existing feature')
+    base = None
+    base_name = payload.base_tool or (FOLLOWUP_NAME if payload.acceptance else None)
+    if base_name:
+        with conn.cursor(row_factory=dict_row) as cur:
+            cur.execute('''SELECT v.name, v.source_code, v.input_schema, v.ui_spec FROM tool_registry r
+                JOIN tool_versions v ON v.id=r.active_version_id
+                WHERE r.workspace_id=%s AND r.name=%s''', (user.workspace_id, base_name))
+            base = cur.fetchone()
+        if payload.base_tool and not base:
+            raise HTTPException(404, 'Active feature not found')
     if payload.credential_mode == "byok":
         # Verify a live reviewer key exists before accepting the run.
         with conn.cursor() as cur:
@@ -49,6 +67,7 @@ def create_run(
         credential_mode=payload.credential_mode,
         prompt=payload.prompt,
         model_id=payload.model_id,
+        input_data={'base_bundle': base, 'acceptance': payload.acceptance.model_dump() if payload.acceptance else None},
         idempotency_key=payload.idempotency_key,
     )
     return CreateRunResponse(run_id=run_id, status="queued", deduplicated=not created)

@@ -22,6 +22,22 @@ class QAError(Exception):
 
 
 def _run_container(job: dict, timeout: int) -> dict:
+    if config.SANDBOX_BACKEND == 'vercel-remote':
+        import urllib.request
+        req=urllib.request.Request(config.SANDBOX_URL,data=json.dumps(job).encode(),
+            headers={'Authorization':'Bearer '+config.RUNNER_TOKEN,'Content-Type':'application/json'},method='POST')
+        try:
+            with urllib.request.urlopen(req,timeout=timeout+45) as response:
+                data=json.loads(response.read(65537))
+            if not isinstance(data,dict) or type(data.get('passed')) is not bool: raise ValueError()
+            return data
+        except Exception as exc:
+            raise QAError('Remote sandbox failed: '+type(exc).__name__) from None
+    if config.SANDBOX_BACKEND == 'vercel':
+        from .vercel_qa import run
+        return run(job, timeout)
+    if config.SANDBOX_BACKEND != 'docker':
+        raise QAError('Unknown sandbox backend')
     with tempfile.TemporaryDirectory(prefix="aos-qa-") as tmp:
         job_path = Path(tmp) / "job.json"
         job_path.write_text(json.dumps(job), encoding="utf-8")
@@ -73,12 +89,13 @@ def _run_container(job: dict, timeout: int) -> dict:
         return result
 
 
-def run_qa(bundle: dict, inputs: list[dict], run_id: str | None = None) -> dict:
+def run_qa(bundle: dict, inputs: list[dict], run_id: str | None = None, acceptance: dict | None = None) -> dict:
     """QA a candidate bundle. Returns harness result dict."""
     job = {
         "mode": "qa",
         "source_code": bundle.get("source_code", ""),
-        "tests": bundle.get("tests") or [],
+        "tests": [] if acceptance else bundle.get("tests") or [],
+        "acceptance": acceptance,
         "inputs": inputs or [{}],
         "run_id": run_id,
         "snapshot": {"leads": [

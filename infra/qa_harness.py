@@ -20,7 +20,7 @@ _warnings: list[str] = []
 
 
 def _fail(msg: str) -> None:
-    _failures.append(msg[:500])
+    _failures.append(msg if len(msg) <= 1200 else msg[:200] + '\n…\n' + msg[-900:])
 
 
 def _load_tool(source: str):
@@ -84,6 +84,13 @@ def main() -> int:
         "workspace_id": job.get("workspace_id"),
     }
 
+    acceptance = job.get('acceptance') if mode == 'qa' else None
+    independent = None
+    if acceptance:
+        from followup_checks import check_followup
+        independent = check_followup(lambda: _load_tool(source), acceptance)
+        for failure in independent['failures']:
+            _fail(failure)
     module = _load_tool(source)
     last_result = None
 
@@ -129,6 +136,9 @@ def main() -> int:
         "failures": _failures[:20],
         "warnings": _warnings[:10],
     }
+    if independent is not None:
+        out['independent_checks'] = independent['checks']
+        out['acceptance'] = acceptance
     if mode == "invoke" and last_result is not None:
         out["result"] = last_result
     elif last_result is not None:

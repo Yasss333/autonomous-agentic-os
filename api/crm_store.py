@@ -466,7 +466,7 @@ def list_tasks(conn, workspace_id: UUID, limit: int, offset: int, status: str | 
         join_edge = ""
         if lead_id:
             join_edge = "JOIN entity_edges el ON el.workspace_id = n.workspace_id AND el.src_node_id = n.id AND el.kind = 'about' AND el.dst_node_id = %s"
-            params.append(lead_id)
+            params.insert(0, lead_id)
             where.append("el.dst_node_id IS NOT NULL")
         where_sql = " AND ".join(where)
         cur.execute(

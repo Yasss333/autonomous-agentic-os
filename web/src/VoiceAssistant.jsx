@@ -1,12 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
+import { MicrophoneIcon, StopIcon } from '@phosphor-icons/react'
 
 const publicKey = import.meta.env.VITE_VAPI_PUBLIC_KEY?.trim()
 const assistantId = import.meta.env.VITE_VAPI_ASSISTANT_ID?.trim()
 
-export function VoiceAssistant() {
+export function VoiceAssistant({ appName, active = true, onTranscript }) {
   const call = useRef(null)
   const [status, setStatus] = useState('idle')
   const [error, setError] = useState('')
+  const receiveTranscript = useRef(onTranscript)
+  const [lastTranscript, setLastTranscript] = useState('')
+  useEffect(() => { receiveTranscript.current = onTranscript }, [onTranscript])
 
   function endCall() {
     const session = call.current
@@ -20,9 +24,10 @@ export function VoiceAssistant() {
     call.current = null
     session?.client?.stop()
   }, [])
+  useEffect(() => { if (!active) endCall() }, [active])
 
   async function startCall() {
-    if (!publicKey || !assistantId || call.current) return
+    if (!active || !publicKey || !assistantId || call.current) return
     const session = {}
     call.current = session
     setStatus('connecting')
@@ -49,7 +54,17 @@ export function VoiceAssistant() {
         setStatus('idle')
       })
       client.on('error', fail)
-      const started = await client.start(assistantId)
+      client.on('message', (message) => {
+        if (call.current !== session || message.type !== 'transcript'
+            || message.role !== 'user' || message.transcriptType !== 'final'
+            || typeof message.transcript !== 'string') return
+        const text = message.transcript.trim().slice(0, 1600)
+        if (!text) return
+        setLastTranscript(text)
+        receiveTranscript.current?.(text)
+      })
+      // https://docs.vapi.ai/assistants/dynamic-variables
+      const started = await client.start(assistantId, { variableValues: { appName } })
       if (call.current !== session) client.stop()
       else if (!started) fail()
     } catch {
@@ -58,23 +73,26 @@ export function VoiceAssistant() {
   }
 
   return (
-    <section className="card" aria-label="Voice call">
-      <p>Talk with the Agentic OS assistant for help finding your way around the workspace.</p>
+    <section className="zeta-voice" aria-label="Talk to Zeta">
+      <div className="zeta-voice-heading"><MicrophoneIcon aria-hidden="true" /><strong>Talk to Zeta</strong></div>
+      <p>Say what you want to change. Your words fill the prompt below for you to review.</p>
       {!publicKey || !assistantId ? (
-        <p role="status">Voice calls are unavailable in this environment.</p>
+        <p role="status">Voice is not enabled yet. You can still type your request below.</p>
       ) : (
         <>
           <p role="status">{{
-            idle: 'Starting a call uses your microphone.',
+            idle: 'Microphone access is requested when you start.',
             connecting: 'Connecting…',
-            connected: 'Voice call connected',
+            connected: 'Listening — describe your changes',
           }[status]}</p>
           {error && <p role="alert" className="error">{error}</p>}
-          <button type="button" className="button" onClick={status === 'idle' ? startCall : endCall}>
-            {status === 'idle' ? 'Start voice call' : status === 'connecting' ? 'Cancel' : 'End call'}
+          <button type="button" className="zeta-secondary" disabled={!active && status === 'idle'} onClick={status === 'idle' ? startCall : endCall}>
+            {status === 'idle' ? <MicrophoneIcon aria-hidden="true" /> : <StopIcon aria-hidden="true" />}
+            {' '}{status === 'idle' ? 'Talk to Zeta' : status === 'connecting' ? 'Cancel' : 'End voice'}
           </button>
         </>
       )}
+      {lastTranscript && <p className="zeta-voice-transcript">Heard: {lastTranscript}</p>}
     </section>
   )
 }

@@ -1,0 +1,1 @@
+import{a as e,t}from"./jsx-runtime-DWSWI4JT.js";import{t as n}from"./skeleton-3a_z7EeB.js";import{n as r}from"./dist-BS8KA7nM.js";var i=e(t()),a=()=>(0,i.jsx)(r,{initialValues:{emailAddress:`your_mail+shadcn_admin@gmail.com`},fallback:(0,i.jsx)(n,{className:`h-120 w-100`})});export{a as component};

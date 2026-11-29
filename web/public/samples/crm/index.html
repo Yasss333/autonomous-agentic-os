@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Automation workspace · Agentic OS</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="styles.css">
+  <script src="demo.js" defer></script>
+</head>
+<body data-agent-os-sample="crm">
+  <a class="skip" href="#workspace">Skip to workspace</a>
+  <div class="shell">
+    <aside class="sidebar" aria-label="Workspace sidebar">
+      <a class="brand" href="#workspace"><span class="brand-mark" aria-hidden="true"><svg class="ph-icon" aria-hidden="true"><use href="phosphor.svg#cube"></use></svg></span><span>Agentic OS<small>Sales workspace</small></span></a>
+      <div class="workspace-name"><span class="workspace-icon" aria-hidden="true">N</span><span>Agent OS Sales<small>Sample workspace</small></span></div>
+      <nav aria-label="Workspace">
+        <p class="label">Workspace</p>
+        <a href="#workspace" aria-current="location"><svg class="ph-icon" aria-hidden="true"><use href="phosphor.svg#squares-four"></use></svg> Automation studio</a>
+        <a href="#leads"><svg class="ph-icon" aria-hidden="true"><use href="phosphor.svg#user-circle"></use></svg> Leads</a>
+        <a href="#tasks"><svg class="ph-icon" aria-hidden="true"><use href="phosphor.svg#check-square"></use></svg> Follow-up tasks</a>
+        <a href="#registry"><svg class="ph-icon" aria-hidden="true"><use href="phosphor.svg#wrench"></use></svg> Tool registry</a>
+      </nav>
+      <div class="sidebar-foot"><span class="avatar" aria-hidden="true">DR</span><span>Demo reviewer<small>Local session</small></span></div>
+    </aside>
+
+    <main id="workspace" tabindex="-1">
+      <header class="topbar"><span>Agent OS Sales <span class="slash">/</span> <strong>Automation studio</strong></span><span class="mode"><i></i> Local simulation</span></header>
+      <div class="content">
+        <header class="page-title">
+          <h1>Automation studio</h1>
+          <p>Turn a CRM request into a tested tool your team can run.</p>
+        </header>
+
+        <div class="grid">
+          <section class="builder panel" aria-labelledby="builder-title">
+            <span class="spark" aria-hidden="true"><svg class="ph-icon" aria-hidden="true"><use href="phosphor.svg#sparkle"></use></svg></span>
+            <h2 id="builder-title">Build a CRM tool</h2>
+            <p>Describe the workflow you want to automate.</p>
+            <form id="request-form">
+              <label class="sr-only" for="request">Tool request</label>
+              <textarea id="request" required maxlength="500" rows="3">Find leads with no activity for more than 7 days. Let me choose the leads and create a follow-up task for each one.</textarea>
+              <div class="builder-footer"><span>Follow-up tool simulation</span><button class="primary" id="generate" type="submit">Generate tool <svg class="ph-icon" aria-hidden="true"><use href="phosphor.svg#arrow-up-right"></use></svg></button></div>
+            </form>
+            <div id="request-error" class="request-error" role="alert"></div>
+          </section>
+
+          <section class="panel execution" aria-labelledby="execution-title">
+            <div class="panel-heading"><div><h2 id="execution-title">Run timeline</h2><p id="run-caption">Start a run to see its progress here.</p></div><span class="badge" id="run-status" role="status">Waiting</span></div>
+            <ol class="timeline" id="timeline"></ol>
+            <button class="primary" id="activate" type="button" hidden>Activate v2</button>
+          </section>
+        </div>
+
+        <div class="grid lower-grid">
+          <section id="leads" class="panel lead-panel" aria-labelledby="leads-title">
+            <div class="panel-heading"><div><h2 id="leads-title">Lead pipeline</h2><p>Review recent activity before creating follow-ups.</p></div><span class="badge" id="lead-count"></span></div>
+            <div class="filters"><label class="sr-only" for="search">Search leads</label><input id="search" type="search" placeholder="Search name or company"><label class="sr-only" for="stage">Filter by stage</label><select id="stage"><option value="">All stages</option><option>New</option><option>Contacted</option><option>Qualified</option></select></div>
+            <div class="table-scroll" role="region" aria-label="Lead pipeline table" tabindex="0">
+              <table><thead><tr><th scope="col">Lead</th><th scope="col">Stage</th><th scope="col">Last activity</th></tr></thead><tbody id="lead-rows"></tbody></table>
+            </div>
+          </section>
+
+          <div class="stack">
+            <section id="registry" class="panel registry" aria-labelledby="registry-title">
+              <div class="panel-heading"><div><h2 id="registry-title">Tool registry</h2><p>Run the active, reviewed version.</p></div><span class="badge success">Active</span></div>
+              <div class="tool"><span class="tool-icon" aria-hidden="true"><svg class="ph-icon" aria-hidden="true"><use href="phosphor.svg#wrench"></use></svg></span><div><strong>Lead follow-up</strong><small id="version">v1 · Seeded version</small></div></div>
+              <div class="actions"><button id="open-tool" class="secondary" type="button">Run tool <svg class="ph-icon" aria-hidden="true"><use href="phosphor.svg#arrow-up-right"></use></svg></button><button id="rollback" class="quiet" type="button" hidden>Roll back to v1</button></div>
+            </section>
+
+            <section id="tasks" class="panel tasks" aria-labelledby="tasks-title">
+              <div class="panel-heading"><div><h2 id="tasks-title">Follow-up tasks</h2><p id="task-count">No open tasks</p></div></div>
+              <p id="tasks-empty">Tasks created by the tool appear here.</p>
+              <ul id="task-list"></ul>
+            </section>
+          </div>
+        </div>
+        <p class="sr-only" id="announcement" role="status"></p>
+      </div>
+    </main>
+  </div>
+
+  <dialog id="tool-dialog" aria-labelledby="tool-title">
+    <div class="panel-heading"><div><h2 id="tool-title">Run lead follow-up</h2><p id="tool-description"></p></div><form method="dialog"><button class="quiet close" type="submit" aria-label="Close">×</button></form></div>
+    <form id="tool-form">
+      <label class="threshold" for="threshold">Days without activity<input id="threshold" type="number" value="7" min="1" max="365" step="1" required></label>
+      <fieldset><legend>Matching leads</legend><div id="matches"></div></fieldset>
+      <div class="actions"><button class="primary" id="create-tasks" type="submit">Create follow-up tasks</button></div>
+    </form>
+  </dialog>
+</body>
+</html>

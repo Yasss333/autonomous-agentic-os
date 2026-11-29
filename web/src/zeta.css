@@ -35,6 +35,35 @@
 .zeta-starters { display: grid; gap: 6px; margin-top: 15px; }
 .zeta-starters button { text-align: left; display: grid; grid-template-columns: 19px 1fr auto; align-items: center; gap: 8px; background: #fbfafc; border: 1px solid var(--z-line); border-radius: 9px; color: var(--z-ink); padding: 8px 10px; font-size: .85rem; }
 .zeta svg { vertical-align: -.125em; }
+.zeta [hidden] { display: none !important; }
+.zeta-samples, .zeta-sample-workspace { max-width: 1500px; margin: 0 auto 24px; }
+.zeta-samples-heading { display: flex; align-items: end; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
+.zeta-eyebrow { color: var(--z-violet); font-size: .7rem; font-weight: 750; letter-spacing: .12em; }
+.zeta-samples-heading h2 { margin-top: 8px; font-size: clamp(1.2rem, 2.4vw, 1.75rem); letter-spacing: -.035em; }
+.zeta-samples-heading p { margin-top: 8px; color: var(--z-muted); font-size: .88rem; }
+.zeta-sample-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.zeta-sample-card { --studio-accent: #a63813; --studio-tint: #fff2eb; min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: 8px; padding: 20px; text-align: left; color: var(--z-ink); background: var(--z-card, #fff); border: 1px solid var(--z-line); border-radius: 14px; }
+.zeta-sample-card.studio-blue { --studio-accent: #2449cf; --studio-tint: #eef3ff; }
+.zeta-sample-card.studio-purple { --studio-accent: #6440b7; --studio-tint: #f2edfd; }
+.zeta-sample-card:hover, .zeta-sample-card[aria-pressed="true"] { border-color: var(--studio-accent); background: var(--studio-tint); }
+.zeta-sample-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.zeta-sample-top > span:last-child { font-size: .7rem; color: var(--studio-accent); font-weight: 650; }
+.zeta-sample-card > strong { font-size: 1.15rem; }
+.zeta-sample-headline { font-size: .85rem; font-weight: 650; }
+.zeta-sample-description { color: var(--z-muted); font-size: .8rem; line-height: 1.6; flex: 1; }
+.zeta-sample-data { margin: 8px 0; padding: 10px 12px; border-radius: 8px; background: var(--studio-tint); color: var(--z-muted); font-size: .75rem; }
+.zeta-sample-data b { color: var(--studio-accent); font-size: 1.2rem; margin-right: 4px; }
+.zeta-sample-cta { display: flex; align-items: center; justify-content: space-between; color: var(--studio-accent); font-size: .8rem; font-weight: 700; }
+.zeta-voice { padding: 12px 16px; background: var(--z-card, #faf8fd); border-bottom: 1px solid var(--z-line); }
+.app[data-theme="dark"] .zeta { --z-card: #222029; }
+.zeta-voice-heading { display: flex; align-items: center; gap: 6px; font-size: .83rem; color: var(--z-violet); }
+.zeta-voice p { margin: 6px 0; font-size: .76rem; line-height: 1.5; color: var(--z-muted); }
+.zeta-voice .zeta-voice-transcript { overflow-wrap: anywhere; color: var(--z-ink); }
+@media (max-width: 700px) {
+  .zeta-samples-heading { align-items: start; flex-direction: column; }
+  .zeta-sample-grid { grid-template-columns: 1fr; gap: 12px; }
+  .zeta-sample-card { padding: 16px; }
+}
 .zeta-starters svg { color: var(--z-violet); }
 .zeta-starters button:hover, .zeta-secondary:hover { background: var(--z-soft); }
 .zeta-turn { margin-bottom: 16px; }

@@ -1,7 +1,24 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "rewrites": [
-    { "source": "/login", "destination": "/index.html" },
-    { "source": "/workspace", "destination": "/index.html" }
-  ]
+    {
+      "source": "/cloud-sandbox",
+      "destination": "/api/sandbox"
+    },
+    {
+      "source": "/login",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/workspace",
+      "destination": "/index.html"
+    }
+  ],
+  "buildCommand": "npm run build",
+  "functions": {
+    "api/sandbox.py": {
+      "maxDuration": 120,
+      "includeFiles": "api/runtime/**"
+    }
+  }
 }

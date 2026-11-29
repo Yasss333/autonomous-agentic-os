@@ -6,6 +6,10 @@ export class ApiError extends Error {
   }
 }
 
+export function notifyRateLimit(message) {
+  window.dispatchEvent(new CustomEvent('agent-os-notification', { detail: message }))
+}
+
 let getSessionToken
 
 export function setSessionTokenGetter(getToken) {
@@ -20,11 +24,17 @@ export async function apiFetch(path, { body, ...options } = {}) {
     if (!token) throw new ApiError(401, 'Not signed in')
     headers.set('Authorization', `Bearer ${token}`)
   }
-  return fetch(`/api${path}`, {
+  const response = await fetch(`/api${path}`, {
+    signal: AbortSignal.timeout(15000),
     ...options,
     headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
   })
+  if (response.status === 429) {
+    const error = await response.clone().json().catch(() => ({}))
+    notifyRateLimit(typeof error.detail === 'string' ? error.detail : 'The API rate limit was reached. Please wait a moment and try again.')
+  }
+  return response
 }
 
 export async function api(path, options) {

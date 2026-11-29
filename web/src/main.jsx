@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { ArrowLeftIcon, ArrowRightIcon, BuildingsIcon, CheckSquareIcon, CubeIcon, MagnifyingGlassIcon, MicrophoneIcon, PlayCircleIcon, SparkleIcon, SquaresFourIcon, UserCircleIcon, WrenchIcon } from '@phosphor-icons/react'
+import { ArrowLeftIcon, ArrowRightIcon, ClockIcon, SquaresFourIcon, BuildingsIcon, CheckSquareIcon, CubeIcon, MagnifyingGlassIcon, PlayCircleIcon, SparkleIcon, UserCircleIcon, WrenchIcon } from '@phosphor-icons/react'
 import { ClerkProvider, RedirectToSignIn, SignIn, useAuth, useClerk } from '@clerk/react'
 import {
   ACTIVITY_KINDS,
@@ -13,9 +13,9 @@ import {
   setSessionTokenGetter,
 } from './api.js'
 import './style.css'
-import { Studio } from './Studio.jsx'
-import { VoiceAssistant } from './VoiceAssistant.jsx'
 import { Zeta } from './Zeta.jsx'
+import { CRMStudio } from './CRMStudio.jsx'
+import { Notifications } from './Notifications.jsx'
 
 import { Landing } from './Landing.jsx'
 
@@ -1083,7 +1083,7 @@ function ToolsPanel({ onInvoked }) {
   return (
     <div>
       <ErrorNote error={error} />
-      {data.tools.length === 0 && <p className="muted">No tools yet. Generate one from the AI runs tab.</p>}
+      {data.tools.length === 0 && <p className="muted">No automations yet. Generate one from Run history.</p>}
       {data.tools.map((t) => {
         const versions = byName[t.name] || []
         return (
@@ -1158,11 +1158,20 @@ function Workspace({ clerkSignOut }) {
   const [authState, setAuthState] = useState('loading')
   const [accessError, setAccessError] = useState('')
   const [tab, setTab] = useState('zeta')
+  const [theme, setTheme] = useState(() => {
+    try { return localStorage.getItem('agent-os-theme') === 'dark' ? 'dark' : 'light' }
+    catch { return 'light' }
+  })
+  useEffect(() => {
+    try { localStorage.setItem('agent-os-theme', theme) } catch { /* Theme stays active for this session. */ }
+  }, [theme])
+
   const [refreshKey, setRefreshKey] = useState(0)
   const [companies, setCompanies] = useState([])
   const [leads, setLeads] = useState([])
   const [toolsData, setToolsData] = useState({ tools: [], versions: [] })
   const [selectedRunId, setSelectedRunId] = useState(null)
+  const [displaySample, setDisplaySample] = useState('expenses')
 
   useEffect(() => {
     api('/me')
@@ -1181,7 +1190,7 @@ function Workspace({ clerkSignOut }) {
     api('/crm/companies?limit=100').then((d) => setCompanies(d.items)).catch(() => {})
     api('/crm/leads?limit=100').then((d) => setLeads(d.items)).catch(() => {})
     api('/tools').then(setToolsData).catch(() => {})
-  }, [authState])
+  }, [authState, refreshKey])
 
   async function logout() {
     if (clerkSignOut) {
@@ -1199,6 +1208,7 @@ function Workspace({ clerkSignOut }) {
     return <main className="auth">
       <h1>Workspace unavailable</h1>
       <ErrorNote error={accessError} />
+      <button className="button" onClick={() => window.location.reload()}>Retry connection</button>
       {clerkSignOut && <button className="button" onClick={logout}>Sign out</button>}
     </main>
   }
@@ -1216,26 +1226,39 @@ function Workspace({ clerkSignOut }) {
   }
 
   const tabs = [
-    ['zeta', 'Zeta assistant', SparkleIcon],
-    ['voice', 'Voice assistant', MicrophoneIcon],
-    ['studio', 'Sample apps', SquaresFourIcon],
+    ['zeta', 'Build with Zeta', SparkleIcon],
     ['leads', 'Leads', UserCircleIcon],
     ['companies', 'Companies', BuildingsIcon],
     ['tasks', 'Tasks', CheckSquareIcon],
-    ['runs', 'AI runs', PlayCircleIcon],
-    ['tools', 'Tools', WrenchIcon],
+    ['custom', 'Custom app', WrenchIcon],
+    ['apps', 'Design previews', SquaresFourIcon],
+  ]
+  const crmTabs = [
+    ['leads', 'Leads', UserCircleIcon],
+    ['companies', 'Companies', BuildingsIcon],
+    ['activities', 'Activities', ClockIcon],
+    ['tasks', 'CRM Tasks', CheckSquareIcon],
     ['search', 'Search', MagnifyingGlassIcon],
   ]
-  const tabLabel = tabs.find(([k]) => k === tab)?.[1] || 'Workspace'
+  const crmActive = crmTabs.some(([key]) => key === tab)
+  const tabLabel = [...tabs, ...crmTabs].find(([key]) => key === tab)?.[1] || 'Workspace'
+  const crmNavigation = <nav className="crm-app-links" aria-label="CRM sample pages">
+    {crmTabs.map(([key, label]) => <button key={key} type="button" className="button secondary" onClick={() => setTab(key)}>{label}</button>)}
+  </nav>
 
   return (
-    <div className="app">
+    <div className="app" data-theme={theme}>
       <aside className="sidenav">
         <a className="brandmark" href="/"><CubeIcon aria-hidden="true" weight="duotone" size="1.25em" />Agentic OS</a>
-        {tabs.map(([key, label, Icon]) => (
-          <button key={key} className={tab === key ? 'active' : ''}
-            onClick={() => setTab(key)}><Icon aria-hidden="true" size="1.15em" />{label}</button>
-        ))}
+        <nav aria-label="Platform">
+          {tabs.map(([key, label, Icon]) => (
+            <div key={key}>
+              <button className={tab === key || (key === 'apps' && crmActive) ? 'active' : ''}
+                onClick={() => setTab(key)}><Icon aria-hidden="true" size="1.15em" />{label}</button>
+
+            </div>
+          ))}
+        </nav>
         <div className="spacer" />
         <div className="who">
           <div>{me.email}</div>
@@ -1247,14 +1270,16 @@ function Workspace({ clerkSignOut }) {
       <div className="maincol">
         <div className="topbar">
           <span className="appname">Agentic OS Workspace</span>
-          <span className="me">{me.workspace_slug}</span>
+          <div className="workspace-header-actions"><button type="button" className="workspace-theme-toggle" aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? 'Light mode' : 'Dark mode'}</button><span className="me">{me.workspace_slug}</span></div>
         </div>
-        <div hidden={tab !== 'zeta'}><Zeta userId={me.id} /></div>
-        <div className="content" hidden={tab === 'zeta'}>
+        <div hidden={tab !== 'zeta'}><CRMStudio onDataChanged={() => setRefreshKey(k => k + 1)} /></div>
+        {tab === 'custom' && <Zeta userId={me.id} theme={theme} />}
+        {tab === 'apps' && <section className="preview-gallery"><span className="eyebrow">DISPLAY ONLY</span><h1>Design previews</h1><p>Expense and inventory concepts. These previews use sample data and are separate from your working CRM.</p><div className="preview-choices">{['expenses','inventory'].map(id=><button key={id} aria-pressed={displaySample===id} onClick={()=>setDisplaySample(id)}>{id==='expenses'?'Expense tracker':'Inventory tracker'}</button>)}</div><iframe title={`${displaySample} design preview`} src={`/samples/${displaySample}/`} /></section>}
+        <div className="content" hidden={['zeta','apps','custom'].includes(tab)}>
           <h1>{tabLabel}</h1>
-          {tab === 'voice' && <VoiceAssistant />}
-          {tab === 'studio' && <Studio userId={me.id} />}
-          {tab === 'leads' && (
+          {crmActive && <p className="muted">Live CRM · Changes are saved to your workspace.</p>}
+          {tab === 'activities' && <p>Select a lead to view its activity history or add an activity.</p>}
+          {(tab === 'leads' || tab === 'activities') && (
         <LeadsView companies={companies} refreshKey={refreshKey}
           onChanged={() => setRefreshKey((k) => k + 1)} />
       )}
@@ -1316,6 +1341,7 @@ function RedirectToWorkspace() {
 }
 
 const clerkKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY
-createRoot(document.getElementById('root')).render(clerkKey
-  ? <ClerkProvider publishableKey={clerkKey} signInUrl="/login"><ClerkApp /></ClerkProvider>
-  : <App />)
+createRoot(document.getElementById('root')).render(<>
+  {clerkKey ? <ClerkProvider publishableKey={clerkKey} signInUrl="/login"><ClerkApp /></ClerkProvider> : <App />}
+  <Notifications />
+</>)

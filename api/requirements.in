@@ -10,3 +10,5 @@ litellm
 langgraph
 
 jsonschema==4.26.0
+
+vercel-sandbox==1.1.0

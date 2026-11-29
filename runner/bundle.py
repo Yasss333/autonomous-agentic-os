@@ -26,7 +26,7 @@ class BundleError(Exception):
     pass
 
 
-def validate_bundle(bundle: dict) -> list[str]:
+def validate_bundle(bundle: dict, *, independent_checks=False) -> list[str]:
     """Return list of problems; empty means structurally valid."""
     problems: list[str] = []
     if not isinstance(bundle, dict):
@@ -78,7 +78,7 @@ def validate_bundle(bundle: dict) -> list[str]:
                     problems.append('Input choices must be scalar values')
 
     ops = bundle.get("allowed_operations")
-    if not isinstance(ops, list):
+    if not isinstance(ops, list) or not all(isinstance(op, str) for op in ops):
         problems.append("allowed_operations must be a list")
     else:
         bad = set(ops) - ALLOWED_OPS
@@ -96,7 +96,7 @@ def validate_bundle(bundle: dict) -> list[str]:
                     problems.append(f"ui_spec.components[{i}] has unsupported type")
 
     tests = bundle.get("tests")
-    if not isinstance(tests, list) or len(tests) < 2:
+    if not independent_checks and (not isinstance(tests, list) or len(tests) < 2):
         problems.append("Include at least two behavioral tests")
 
     return problems

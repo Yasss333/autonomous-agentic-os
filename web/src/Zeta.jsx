@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { buildEvents } from './Studio.jsx'
+import { buildEvents, SampleChat, sampleIcons } from './Studio.jsx'
+import samples from './studio-samples.json'
 import { ArrowUpIcon, ArrowUpRightIcon, CalendarCheckIcon, ListChecksIcon, ReceiptIcon, SparkleIcon, SquaresFourIcon, TreeStructureIcon } from '@phosphor-icons/react'
 import './zeta.css'
+import { api } from './api.js'
 
 const starters = [
   ['Project tracker', 'Build a project tracker with name, owner, due date, and status: planned, in progress, or done.', ListChecksIcon],
@@ -9,6 +11,11 @@ const starters = [
   ['Event planning', 'Build an event checklist with task, owner, deadline, priority, and a checkbox for done.', CalendarCheckIcon],
 ]
 const labels = { inspect: 'Read request', generate: 'Generate app', validate: 'Validate schema', repair: 'Repair', ready: 'Preview ready', applied: 'Applied', error: 'Build stopped', discarded: 'Draft discarded' }
+const sampleCopy = {
+  crm: ['Follow up. Win more.', 'See your pipeline, find warm leads, and make the next move.', 'leads ready to explore'],
+  expenses: ['Make every expense clear.', 'Explore spending, spot patterns, and track reimbursements.', 'expenses ready to explore'],
+  inventory: ['Stay ahead of low stock.', 'See what is running low and turn stock levels into a plan.', 'products ready to explore'],
+}
 
 function AgentTrace({ steps, busy }) {
   const phases = []
@@ -93,11 +100,15 @@ function AppPreview({ app, rows, onRows, draft }) {
   )
 }
 
-export function Zeta({ userId }) {
+export function Zeta({ userId, active = true, theme = 'light', onToggleTheme, mode = 'assistant', onOpenAssistant, crmNavigation }) {
+  const [selected, setSelected] = useState(null)
+  const [opened, setOpened] = useState([])
+  const showingApps = mode === 'apps'
   const storageKey = `agentic-os:zeta:${userId}`
-  const [project, setProject] = useState(() => {
-    try { return JSON.parse(localStorage.getItem(storageKey)) || { app: null, rows: [] } } catch { return { app: null, rows: [] } }
-  })
+  const [project, setProject] = useState({ app: null, rows: [] })
+  const [loaded, setLoaded] = useState(false)
+  const [saveStatus, setSaveStatus] = useState('Loading saved app…')
+  const saveQueue = useRef(Promise.resolve())
   const [draft, setDraft] = useState(null)
   const [prompt, setPrompt] = useState('')
   const [runs, setRuns] = useState([])
@@ -112,9 +123,18 @@ export function Zeta({ userId }) {
 
   useEffect(() => () => controller.current?.abort(), [])
   useEffect(() => {
-    try { localStorage.setItem(storageKey, JSON.stringify(project)); setStorageError(false) }
-    catch { setStorageError(true) }
-  }, [project, storageKey])
+    api('/zeta/project').then(data => { setProject(data); setLoaded(true); setSaveStatus('Saved to your account') })
+      .catch(() => { setStorageError(true); setSaveStatus('Could not load your app. Reload to retry.') })
+  }, [userId])
+  useEffect(() => {
+    if (!loaded) return
+    setSaveStatus('Saving…')
+    let current = true
+    saveQueue.current = saveQueue.current.catch(() => {}).then(() => api('/zeta/project', {method:'PUT',body:project}))
+    saveQueue.current.then(() => { if(current){setSaveStatus('Saved to your account');setStorageError(false)} })
+      .catch(() => { if(current){setSaveStatus('Save failed. Keep this page open and retry.');setStorageError(true)} })
+    return () => { current = false }
+  }, [project, loaded])
   useEffect(() => { if (transcript.current) transcript.current.scrollTop = transcript.current.scrollHeight }, [runs])
 
   function append(id, step) {
@@ -130,7 +150,7 @@ export function Zeta({ userId }) {
 
   async function submit(event) {
     event.preventDefault()
-    if (controller.current || draft || prompt.trim().length < 3) return
+    if (!loaded || controller.current || draft || prompt.trim().length < 3) return
     const id = crypto.randomUUID()
     const request = prompt.trim()
     const abort = new AbortController()
@@ -164,12 +184,43 @@ export function Zeta({ userId }) {
     <div className="zeta">
       <header className="zeta-heading">
         <span className="zeta-mark" aria-hidden="true"><SparkleIcon /></span>
-        <div><h1>Zeta</h1><p>Application builder</p></div>
+        <div><h1>{showingApps ? 'Apps' : 'Zeta'}</h1><p>{showingApps ? 'Open a sample app and make it yours with Zeta.' : 'Create a custom record tracker. Describe the fields you need.'}</p></div>
         {project.app && <span className="zeta-project">{project.app.name}</span>}
       </header>
-      <div className="zeta-layout">
+      <section className="zeta-samples" hidden={!showingApps} aria-labelledby="zeta-samples-title">
+        <div className="zeta-samples-heading">
+          <div><span className="zeta-eyebrow">TRY OUR SAMPLE APPS</span>
+            <h2 id="zeta-samples-title">A running start for your next idea.</h2>
+            <p>Open an app with sample data. Make it yours with Zeta.</p>
+          </div>
+          <button type="button" className="zeta-secondary"
+            onClick={() => onOpenAssistant?.()}>Build your own app <ArrowUpRightIcon aria-hidden="true" /></button>
+        </div>
+        <nav className="zeta-sample-grid" aria-label="Try a sample app">
+          {Object.entries(samples).map(([id, sample]) => {
+            const Icon = sampleIcons[id]
+            const [headline, description, recordLabel] = sampleCopy[id]
+            return <button key={id} type="button" className={`zeta-sample-card studio-${sample.palette}`}
+              aria-pressed={selected === id} onClick={() => {
+                setSelected(id)
+                setOpened((current) => current.includes(id) ? current : [...current, id])
+              }}>
+              <span className="zeta-sample-top"><span className="studio-appicon"><Icon size={24} aria-hidden="true" /></span><span>Ready to explore</span></span>
+              <strong>{sample.name}</strong><span className="zeta-sample-headline">{headline}</span>
+              <span className="zeta-sample-description">{description}</span>
+              <span className="zeta-sample-data"><b>{sample.rows.length}</b> {recordLabel}</span>
+              <span className="zeta-sample-cta">{selected === id ? 'Exploring' : 'Try'} {sample.name} <ArrowUpRightIcon aria-hidden="true" /></span>
+            </button>
+          })}
+        </nav>
+      </section>
+      {showingApps && selected === 'crm' && crmNavigation}
+      {opened.map((id) => <div key={id} className="zeta-sample-workspace studio" hidden={!showingApps || selected !== id}>
+        <SampleChat id={id} sample={samples[id]} userId={userId} active={active && showingApps && selected === id} theme={theme} onToggleTheme={onToggleTheme} />
+      </div>)}
+      <div className="zeta-layout" hidden={showingApps}>
         <section className="zeta-chat" aria-label="Zeta assistant">
-          <header className="zeta-panel-head"><h2>Assistant</h2><span>OpenRouter</span></header>
+          <header className="zeta-panel-head"><h2>Assistant</h2><span>Schema builder</span></header>
           <div className="zeta-transcript" ref={transcript} role="log" aria-label="Conversation">
             {!runs.length && (
               <div className="zeta-welcome">
@@ -190,7 +241,7 @@ export function Zeta({ userId }) {
           <form className="zeta-compose" onSubmit={submit}>
             <textarea ref={input} aria-label="Ask Zeta" rows={3} maxLength={1600} placeholder={project.app ? 'Describe a change…' : 'Describe the app you want to build…'} value={prompt} onChange={(event) => setPrompt(event.target.value)} />
             <div className="zeta-compose-bar"><label><input type="checkbox" checked={ask} disabled={busy || !!draft} onChange={(event) => setAsk(event.target.checked)} /> Ask before applying</label>
-              <button className="zeta-primary" disabled={busy || !!draft || prompt.trim().length < 3}>{busy ? 'Building…' : 'Build'} <ArrowUpIcon aria-hidden="true" /></button>
+              <button className="zeta-primary" disabled={!loaded || busy || !!draft || prompt.trim().length < 3}>{busy ? 'Building…' : 'Build'} <ArrowUpIcon aria-hidden="true" /></button>
             </div>
           </form>
         </section>
@@ -199,8 +250,9 @@ export function Zeta({ userId }) {
             <button type="button" aria-pressed={!showSpec} onClick={() => setShowSpec(false)}>Preview</button>
             <button type="button" aria-pressed={showSpec} onClick={() => setShowSpec(true)}>App spec</button>
           </div>}</header>
-          <div className="zeta-preview-body">
-            {storageError && <p role="status" className="zeta-storage-error">Browser storage is full or unavailable. Changes will last for this session.</p>}
+          <div className="zeta-preview-body"><p role="status">{saveStatus}</p>
+            {storageError && <p role="status" className="zeta-storage-error">Changes are not saved. Keep this page open.</p>}
+            {storageError && loaded && <button onClick={() => setProject(p => ({...p}))}>Retry save</button>}
             {preview ? <>
               <div className="zeta-preview-status"><span />{draft ? 'Draft preview' : 'Active app'}</div>
               {showSpec ? <pre className="zeta-code">{JSON.stringify(preview, null, 2)}</pre> : <AppPreview key={draft ? 'draft' : 'active'} app={preview} rows={project.rows} draft={!!draft} onRows={(update) => setProject((current) => ({ ...current, rows: update(current.rows) }))} />}

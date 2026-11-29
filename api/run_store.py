@@ -300,7 +300,7 @@ def _lease_run(conn, lease_token: str, worker_id: str):
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             """SELECT l.id AS lease_id, l.run_id, l.generation, r.status, r.kind,
-                      r.workspace_id, r.user_id, r.attempt_count
+                      r.workspace_id, r.user_id, r.attempt_count, r.input
                FROM job_leases l JOIN runs r ON r.id = l.run_id
                WHERE l.lease_token = %s AND l.worker_id = %s
                  AND l.released_at IS NULL AND l.expires_at > now()""",
@@ -362,6 +362,10 @@ def submit_result(conn, lease_token: str, worker_id: str, result: dict):
             if len(json.dumps(rejected)) < 150000:
                 cur.execute('UPDATE runs SET bundle = %s WHERE id = %s', (Jsonb(rejected), run_id))
         if outcome == "awaiting_activation" and lease["kind"] == "generate":
+            qa = result.get('qa') or {}
+            expected = (lease.get('input') or {}).get('acceptance')
+            if qa.get('passed') is not True or (expected and (qa.get('acceptance') != expected or len(qa.get('independent_checks', [])) != 9)):
+                raise HTTPException(422, 'Passing QA for the approved acceptance profile is required')
             bundle = result.get("bundle") or {}
             source = bundle.get("source_code", "")
             if not source or len(source.encode()) > 128 * 1024:
