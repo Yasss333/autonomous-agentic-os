@@ -44,7 +44,8 @@ def status(user: deps.CurrentUser = Depends(deps.current_user), conn=Depends(dep
         row = cur.fetchone()
     return {
         "runner_online": run_store.runner_online(conn),
-        "sponsored_task_used": bool(row and row["sponsored_used_at"]),
+        "sponsored_task_used": not config.UNLIMITED_DEMO_BUILDS and bool(row and row["sponsored_used_at"]),
+        "unlimited_demo_builds": config.UNLIMITED_DEMO_BUILDS,
         "local_demo": config.LOCAL_DEMO,
         "database": "ok",
     }

@@ -79,3 +79,5 @@ Next work: verify real OpenRouter generation with a sponsored key, add embedding
 ## Public demo access
 
 Set `CLERK_OPEN_DEMO=1` on the hosted API to let every valid Clerk account automatically join the shared demo workspace. Clerk JWT verification remains required; disabled accounts remain blocked. New accounts use their Clerk subject as an internal identity placeholder, not an unverified email. All demo users can view and change the shared synthetic CRM records. Set the flag to `0` to require invitations for new accounts again.
+
+Set `UNLIMITED_DEMO_BUILDS=1` to allow repeated sponsored builds, including accounts that already used their first build. Provider quotas, per-run token limits, timeouts and capped repairs still apply.

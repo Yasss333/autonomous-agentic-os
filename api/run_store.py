@@ -95,7 +95,7 @@ def create_run(
 
         if kind == "generate" and not runner_online(conn):
             raise HTTPException(503, "Runner is offline. Start the worker and retry.")
-        if kind == "generate" and credential_mode == "sponsored" and not config.LOCAL_DEMO:
+        if kind == "generate" and credential_mode == "sponsored" and not (config.LOCAL_DEMO or config.UNLIMITED_DEMO_BUILDS):
             # One sponsored generation run per account, ever (demo).
             cur.execute(
                 "SELECT sponsored_used_at FROM demo_allowances WHERE user_id = %s FOR UPDATE",
