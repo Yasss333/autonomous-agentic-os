@@ -6,7 +6,7 @@ import './crm-studio.css'
 
 const running = new Set(['queued', 'generating', 'testing', 'repairing'])
 const prompts = ['Help me follow up with neglected leads.', 'Build a pipeline summary grouped by stage.', 'Create a tool to qualify selected leads and add an activity note.']
-const names = {created:'Request queued', status:'Worker started', claimed:'Worker started', generating:'Generate Python', testing:'Docker QA', qa_failed:'QA failed', repairing:'Repair code', qa_passed:'QA passed', result:'Build result'}
+const names = {created:'Request queued', status:'Worker started', claimed:'Worker started', generating:'Generate Python', testing:'Sandbox QA', qa_failed:'QA failed', repairing:'Repair code', qa_passed:'QA passed', result:'Build result'}
 
 function ResultView({ data }) {
   if (!data) return null
@@ -125,7 +125,7 @@ export function CRMStudio({ onDataChanged }) {
         <form onSubmit={ask} className="crm-compose"><label className="sr-only" htmlFor="crm-prompt">Describe your CRM feature</label><textarea id="crm-prompt" maxLength={4000} rows={3} value={text} onChange={e=>setText(e.target.value)} placeholder="Describe a feature, or answer Zeta’s questions…"/><div><small>Changes require your review.</small><button className="button" disabled={busy||working||!text.trim()}>Send <ArrowRightIcon/></button></div></form>
       </section>
       <section className="crm-build"><header><strong>Build & preview</strong><small>Real code · isolated execution</small></header>
-        {!run && <div className="build-empty"><SparkleIcon size={30}/><h2>A feature, built around your work</h2><p>Your generated form, Python code and QA results will appear here.</p><ol><li>Clarify the request</li><li>Generate and test in Docker</li><li>Review and activate</li></ol></div>}
+        {!run && <div className="build-empty"><SparkleIcon size={30}/><h2>A feature, built around your work</h2><p>Your generated form, Python code and QA results will appear here.</p><ol><li>Clarify the request</li><li>Generate and test in a sandbox</li><li>Review and activate</li></ol></div>}
         {run && <div className="build-body"><div className="build-state"><strong>{working?'Building your feature':run.status==='awaiting_activation'?'Ready for your review':run.status.replaceAll('_',' ')}</strong>{working&&<button onClick={async()=>{await api(`/runs/${run.id}/cancel`,{method:'POST'});setRunId(null);setRun({...run,status:'cancelled'})}}>Cancel</button>}</div>
           <ol className="execution-graph" aria-label="Generation and QA progress">{run.events.map(e=><li key={e.seq} className={e.kind==='qa_failed'?'failed':e.kind==='repairing'?'repair':e.kind==='qa_passed'?'passed':''}>{e.kind==='qa_failed'?<WarningCircleIcon/>:e.kind==='qa_passed'?<CheckCircleIcon/>:<CircleIcon/>}<div><strong>{names[e.kind] || e.kind}</strong><p>{e.payload?.message || e.payload?.outcome?.replaceAll('_',' ') || e.payload?.status || ''}</p>{e.kind==='qa_passed'&&e.payload?.independent_checks?.length>0&&<p>Passed {e.payload.independent_checks.length} independent acceptance checks.</p>}{e.payload?.failures?.length>0&&<details><summary>View QA diagnostics ({e.payload.failures.length})</summary><pre>{e.payload.failures.join('\n')}</pre></details>}</div></li>)}</ol>
           {run.error_code && <p className="error">{run.error_code.replaceAll('_',' ')}. Adjust your request and try again. No feature was activated.</p>}

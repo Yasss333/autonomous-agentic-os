@@ -169,7 +169,7 @@ export function Landing() {
           </div>
           <ol className="os-trace" aria-label="Illustrative run trace">
             <li><span>01</span>Generate a Python tool</li>
-            <li><span>02</span>Test it in Docker</li>
+            <li><span>02</span>Test it in a sandbox</li>
             <li><span>03</span>Present the tool for review</li>
           </ol>
         </section>
@@ -179,7 +179,7 @@ export function Landing() {
             <span className="os-kicker">Review and control</span>
             <h2>You decide what runs</h2>
             <div className="os-controls">
-              <article><div className="os-art"><span>code</span><ShieldCheckIcon aria-hidden="true" size="1.3em" /><span>QA</span></div><h3>Isolated execution</h3><p>Generated Python runs in a restricted Docker container using a limited snapshot of CRM data.</p></article>
+              <article><div className="os-art"><span>code</span><ShieldCheckIcon aria-hidden="true" size="1.3em" /><span>QA</span></div><h3>Isolated execution</h3><p>Generated Python runs in a restricted, isolated sandbox using a limited snapshot of CRM data.</p></article>
               <article><div className="os-art"><span>Draft</span><ArrowRightIcon aria-hidden="true" size="1.3em" /><span>Review</span></div><h3>Reviewer activation</h3><p>Inspect the tool and its test results before activating a version for the workspace.</p></article>
               <article><div className="os-art"><span>v2</span><ArrowArcLeftIcon aria-hidden="true" size="1.3em" /><span>v1</span></div><h3>Version rollback</h3><p>Restore an earlier tool version when you need to revert the active automation.</p></article>
             </div>

@@ -1153,7 +1153,7 @@ function UsagePanel() {
   )
 }
 
-function Workspace({ clerkSignOut }) {
+function Workspace({ clerkSignOut, clerkUserId }) {
   const [me, setMe] = useState(null)
   const [authState, setAuthState] = useState('loading')
   const [accessError, setAccessError] = useState('')
@@ -1206,8 +1206,9 @@ function Workspace({ clerkSignOut }) {
   if (authState === 'loading') return <main className="auth"><p>Loading…</p></main>
   if (authState === 'error') {
     return <main className="auth">
-      <h1>Workspace unavailable</h1>
+      <h1>{accessError.includes("not invited") ? "Sign-in complete: invitation needed" : "Workspace unavailable"}</h1>
       <ErrorNote error={accessError} />
+      {clerkUserId && accessError.includes("not invited") && <p>Ask the workspace owner to link your account. Account reference: <code>{clerkUserId}</code></p>}
       <button className="button" onClick={() => window.location.reload()}>Retry connection</button>
       {clerkSignOut && <button className="button" onClick={logout}>Sign out</button>}
     </main>
@@ -1265,6 +1266,7 @@ function Workspace({ clerkSignOut }) {
           <div className="muted-nav">{me.workspace_slug} workspace</div>
           <button onClick={logout}>Sign out</button>
           <ErrorNote error={accessError} />
+      {clerkUserId && accessError.includes("not invited") && <p>Ask the workspace owner to link your account. Account reference: <code>{clerkUserId}</code></p>}
         </div>
       </aside>
       <div className="maincol">
@@ -1313,7 +1315,7 @@ function App() {
 }
 
 function ClerkApp() {
-  const { getToken, isLoaded, isSignedIn, sessionId } = useAuth()
+  const { getToken, isLoaded, isSignedIn, sessionId, userId } = useAuth()
   const { signOut } = useClerk()
   const path = window.location.pathname
 
@@ -1332,7 +1334,7 @@ function ClerkApp() {
     </main>
   }
   if (!isSignedIn) return <RedirectToSignIn />
-  return <Workspace key={sessionId} clerkSignOut={() => signOut({ redirectUrl: '/' })} />
+  return <Workspace key={sessionId} clerkUserId={userId} clerkSignOut={() => signOut({ redirectUrl: '/' })} />
 }
 
 function RedirectToWorkspace() {
